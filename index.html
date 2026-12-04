@@ -9,14 +9,15 @@
         h1 { text-align: center; color: #4285f4; }
         .section { background: #f9f9f9; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #ddd; }
         label { font-weight: bold; display: block; margin-bottom: 5px; }
-        input[type="password"] { width: 100%; padding: 10px; margin-bottom: 10px; box-sizing: border-box; }
+        input[type="password"], select { width: 100%; padding: 10px; margin-bottom: 10px; box-sizing: border-box; }
         button { padding: 10px 20px; font-size: 16px; cursor: pointer; border: none; border-radius: 5px; color: white; margin-right: 10px; margin-bottom: 10px; }
-        
+
         .btn-blue { background-color: #4285f4; }
         .btn-red { background-color: #ea4335; }
         .btn-green { background-color: #34a853; }
         .btn-orange { background-color: #f6851b; }
-        
+        .btn-gray { background-color: #757575; }
+
         button:disabled { background-color: #ccc; cursor: not-allowed; }
         textarea { width: 100%; height: 200px; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px; font-size: 14px; margin-top: 10px; }
         #status { font-weight: bold; color: #4285f4; margin-top: 10px; }
@@ -24,11 +25,19 @@
         .note { font-size: 0.9em; color: #666; }
         .checkbox-label { font-weight: normal; font-size: 0.95em; cursor: pointer; display: flex; align-items: center; margin-top: 5px; }
         .checkbox-label input { width: auto; margin-right: 8px; margin-bottom: 0; }
-        
+
         .prompt-area { height: 80px; margin-bottom: 5px; }
         .compression-options { margin-bottom: 15px; padding: 10px; background: #fff; border: 1px solid #ddd; border-radius: 5px; }
         .radio-label { margin-right: 15px; font-weight: normal; cursor: pointer; }
         .radio-label input { margin-right: 5px; }
+
+        .row { display: flex; gap: 15px; flex-wrap: wrap; }
+        .row > div { flex: 1; min-width: 180px; }
+        #interim { color: #999; min-height: 22px; margin-top: 6px; font-size: 0.95em; }
+        #meterWrap { height: 8px; background: #e0e0e0; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+        #meterBar { height: 100%; width: 0%; background: #34a853; transition: width 0.1s; }
+        details { margin-top: 10px; }
+        summary { cursor: pointer; color: #666; }
     </style>
 </head>
 <body>
@@ -39,40 +48,72 @@
     <div class="section">
         <label>Gemini API Keyを入力してください:</label>
         <input type="password" id="apiKey" placeholder="AIza..." value="">
-        
+
         <label class="checkbox-label">
             <input type="checkbox" id="saveKeyCheckbox"> 次回から自動入力する
         </label>
-        <p class="note" style="margin-top:10px;">※キーはブラウザ内でのみ使用・保存され、外部サーバーには送信されません。</p>
+        <p class="note" style="margin-top:10px;">※キーはブラウザ内でのみ保存され、Google（Gemini API）以外には送信されません。</p>
     </div>
 
     <!-- 1. 録音 -->
     <div class="section">
-        <h2>1. 録音</h2>
-        
-        <label>文字起こしへの追加指示（会議の背景・分野、専門用語、表記ルールなど）:</label>
-        <textarea id="customPrompt" class="prompt-area" placeholder="例：この録音は医療法人の経営会議です。医療・経営関連の専門用語を優先して認識してください。話者が複数の場合は「Aさん」「Bさん」と分けてください。"></textarea>
+        <h2>1. 録音（リアルタイム文字起こし）</h2>
+
+        <label>用語集（専門用語・固有名詞を1行に1語。聞き間違い防止に使います）:</label>
+        <textarea id="glossary" class="prompt-area" placeholder="例：&#10;出資持分あり医療法人&#10;基金拠出型医療法人"></textarea>
+        <p class="note" id="glossaryCount">0語（100語程度までが最も効果的です）</p>
         <label class="checkbox-label">
-            <input type="checkbox" id="savePromptCheckbox"> このプロンプトを次回も使用する
+            <input type="checkbox" id="saveGlossaryCheckbox"> この用語集を次回も使用する
         </label>
+        <p class="note">※実在の顧問先名や個人名など、機密情報は入力しないでください（ブラウザ内にのみ保存されます）。</p>
         <br>
+
+        <div class="row">
+            <div>
+                <label>言語</label>
+                <select id="lang">
+                    <option value="">自動判定</option>
+                    <option value="ja-JP">日本語 (ja-JP)</option>
+                </select>
+            </div>
+            <div>
+                <label>マイク音量の補正（声が小さいときに上げる）</label>
+                <select id="gain" onchange="applyGain()">
+                    <option value="1">等倍（補正なし）</option>
+                    <option value="2">2倍</option>
+                    <option value="3">3倍</option>
+                    <option value="4">4倍</option>
+                </select>
+            </div>
+        </div>
 
         <button id="startBtn" class="btn-blue" onclick="startRecording()">録音開始</button>
         <button id="stopBtn" class="btn-red" onclick="stopRecording()" disabled>停止</button>
+        <button id="audioDlBtn" class="btn-gray" onclick="downloadAudio()" disabled>録音ファイルをダウンロード</button>
         <p id="status">待機中...</p>
-        <!-- ▼▼▼ 修正箇所：文言を削除 ▼▼▼ -->
-        <p class="note">※最初の1回は約30秒、以降は約5分ごとに自動で区切って文字起こしを行います。</p>
-        <!-- ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲ -->
+        <div id="meterWrap"><div id="meterBar"></div></div>
+        <p class="note">※話している間、下の文字起こし欄に文章が順次追加されます。声が小さいと認識されないことがあるので、音量バーが話すと動くか確認してください。<br>※回線が30秒間切れたままになると、録音を自動で停止します（それまでの文字起こしと録音は残ります）。</p>
+
+        <details>
+            <summary>詳細設定</summary>
+            <label style="margin-top:10px;">接続の更新間隔（秒）</label>
+            <input type="number" id="rotateSec" value="540" min="20" style="width:100%;padding:10px;box-sizing:border-box;">
+            <p class="note">※文字起こしの接続は約10分で切れるため、この間隔で自動的に新しい接続へ切り替えます（通常は変更不要。動作確認で60などにできます）。</p>
+        </details>
     </div>
 
     <!-- 2. 確認 -->
     <div class="section">
         <h2>2. 文字起こし確認・修正</h2>
-        <p class="note">録音中もここに順次テキストが追加されていきます。</p>
+        <p class="note">録音中もここに順次テキストが追加されます。灰色の文字は確定前の途中経過です。手で修正できます。</p>
         <textarea id="transcriptionText" placeholder="ここに文字起こし結果が順次表示されます..."></textarea>
-        <br><br>
+        <div id="interim"></div>
+        <br>
 
+        <button id="tidyBtn" class="btn-green" onclick="tidyTranscript()" disabled>「あー」「えー」を除いて整える（AI）</button>
+        <button id="undoTidyBtn" class="btn-gray" onclick="undoTidy()" disabled>整える前に戻す</button>
         <button id="dlTransBtn" class="btn-orange" onclick="downloadText('transcriptionText', 'transcription')" disabled>文字起こしをダウンロード</button>
+        <p class="note">※文字起こしは話した内容をそのまま記録します。意味のない言葉を除きたいときは「整える」を押してください（内容は要約しません）。</p>
     </div>
 
     <!-- 3. 結果 -->
@@ -104,18 +145,32 @@
     </div>
 
     <script>
-        // 設定：初回のみ30秒（動作確認用）、以降は5分 (300000ms)
-        const FIRST_CHUNK_INTERVAL_MS = 30000;
-        const CHUNK_INTERVAL_MS = 300000;
-        const MODEL_NAME = "gemini-3.8-flash";
+        // ===== 設定 =====
+        const TRANSCRIBE_MODEL = "models/gemini-3.5-transcribe-live"; // リアルタイム文字起こし専用モデル
+        const SUMMARY_MODEL = "gemini-3.8-flash";                      // 議事録の要約・文章の整形用
+        const WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+        const TARGET_RATE = 16000;   // 送信する音声は16kHz・モノラル・16bit PCM
+        const CHUNK_SAMPLES = 1600;  // 100msぶん
+        const MAX_VOCAB = 1000;      // 用語登録の上限
+        const REC_VOCAB = 100;       // 効果が高い目安
+        const MAX_QUEUE = 600;       // 接続待ちでためる音声の上限（約60秒）
+        let OFFLINE_LIMIT_MS = 30000; // 回線が切れてから録音を自動停止するまでの時間（30秒）
+        const STALL_BYTES = 200000;  // 送信待ちデータがこれ以上たまり続けたら「回線が詰まっている」とみなす（約5秒分）
 
-        let activeRecorder = null; // 現在稼働中のレコーダー
-        let stream;
-        let isRecording = false;
-        let chunkTimer = null;
-        let chunkCount = 0;
-        let processingQueue = Promise.resolve(); // チャンクを録音順に直列処理するためのキュー
-        let previousChunkTail = ""; // 直前チャンクの文字起こし末尾（次チャンクへの文脈参考）
+        // ===== 状態 =====
+        let audioCtx = null, micStream = null, procNode = null, gainNode = null;
+        let mediaRecorder = null, recChunks = [], recBlobUrl = null, recMime = 'audio/webm';
+        let running = false;
+        let currentWs = null;        // 現在音声を送っている接続
+        let pendingWs = null;        // 切替先の接続（準備中）
+        let sessionSeq = 0;
+        let queue = [];              // 接続準備中にためる音声
+        let rotateTimer = null;
+        let offlineSince = null;     // 回線が切れ始めた時刻（正常なら null）
+        let watchdogTimer = null;
+        let lastBuffered = 0, stallCount = 0;
+        let transcriptBackup = null; // 「整える」前の文字起こし（元に戻す用）
+        let peakNow = 0, meterTimer = null;
 
         window.addEventListener('load', () => {
             const savedKey = localStorage.getItem('gemini_api_key');
@@ -123,224 +178,474 @@
                 document.getElementById('apiKey').value = savedKey;
                 document.getElementById('saveKeyCheckbox').checked = true;
             }
-
-            const savedPrompt = localStorage.getItem('gemini_custom_prompt');
-            if (savedPrompt) {
-                document.getElementById('customPrompt').value = savedPrompt;
-                document.getElementById('savePromptCheckbox').checked = true;
+            const savedGlossary = localStorage.getItem('gemini_glossary');
+            if (savedGlossary) {
+                document.getElementById('glossary').value = savedGlossary;
+                document.getElementById('saveGlossaryCheckbox').checked = true;
             }
+            document.getElementById('glossary').addEventListener('input', updateGlossaryCount);
+            updateGlossaryCount();
         });
 
-        // 録音開始
+        window.addEventListener('beforeunload', (e) => {
+            if (running) { e.preventDefault(); e.returnValue = ''; }
+        });
+
+        function getGlossaryTerms() {
+            return document.getElementById('glossary').value.split("\n").map(s => s.trim()).filter(Boolean).slice(0, MAX_VOCAB);
+        }
+        function updateGlossaryCount() {
+            const n = getGlossaryTerms().length;
+            const el = document.getElementById('glossaryCount');
+            el.textContent = n > REC_VOCAB
+                ? `${n}語（${REC_VOCAB}語を超えると効果が下がる場合があります。上限${MAX_VOCAB}語）`
+                : `${n}語（${REC_VOCAB}語程度までが最も効果的です）`;
+        }
+
+        // ===== 音声処理（16kHz PCM16へ変換） =====
+        // AudioWorkletで動かす。ファイルを直接開いた場合など使えない環境では、同じ計算をScriptProcessorで行う
+        const WORKLET_CODE = `
+        class PcmCapture extends AudioWorkletProcessor {
+            constructor(opts) {
+                super();
+                this.ratio = sampleRate / opts.processorOptions.targetRate; // 入力/出力のレート比
+                this.chunk = opts.processorOptions.chunkSamples;
+                this.buf = new Int16Array(this.chunk);
+                this.n = 0;
+                this.pos = 0;
+                this.sum = 0; this.cnt = 0;
+            }
+            process(inputs) {
+                const ch = inputs[0] && inputs[0][0];
+                if (!ch) return true;
+                for (let i = 0; i < ch.length; i++) {
+                    this.sum += ch[i]; this.cnt++;
+                    this.pos += 1;
+                    if (this.pos >= this.ratio) {           // 出力1サンプルぶん溜まったら平均して出す
+                        this.pos -= this.ratio;
+                        let v = this.sum / this.cnt; this.sum = 0; this.cnt = 0;
+                        v = Math.max(-1, Math.min(1, v));
+                        this.buf[this.n++] = v < 0 ? v * 0x8000 : v * 0x7FFF;
+                        if (this.n >= this.chunk) {
+                            this.port.postMessage(this.buf.buffer.slice(0));
+                            this.n = 0;
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+        registerProcessor('pcm-capture', PcmCapture);
+        `;
+
+        function toBase64(buf) {
+            const bytes = new Uint8Array(buf);
+            let bin = '';
+            for (let i = 0; i < bytes.length; i += 0x8000) {
+                bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+            }
+            return btoa(bin);
+        }
+
+        async function startMic() {
+            micStream = await navigator.mediaDevices.getUserMedia({
+                audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
+            });
+            audioCtx = new AudioContext({ sampleRate: TARGET_RATE });
+            const src = audioCtx.createMediaStreamSource(micStream);
+            gainNode = audioCtx.createGain();
+            applyGain();
+            const mute = audioCtx.createGain(); mute.gain.value = 0; // 処理を回し続けるための無音出力
+            src.connect(gainNode);
+
+            let ok = false;
+            try {
+                const url = URL.createObjectURL(new Blob([WORKLET_CODE], { type: 'application/javascript' }));
+                await audioCtx.audioWorklet.addModule(url);
+                procNode = new AudioWorkletNode(audioCtx, 'pcm-capture', {
+                    processorOptions: { targetRate: TARGET_RATE, chunkSamples: CHUNK_SAMPLES }
+                });
+                procNode.port.onmessage = (e) => onAudioChunk(e.data);
+                ok = true;
+            } catch (e) {
+                console.warn('AudioWorkletが使えないため代替方式に切替:', e.message);
+            }
+            if (!ok) {
+                const Proc = new Function('AudioWorkletProcessor', 'registerProcessor', 'sampleRate',
+                    WORKLET_CODE + '; return PcmCapture;')(class { constructor() { this.port = {}; } }, () => {}, audioCtx.sampleRate);
+                const conv = new Proc({ processorOptions: { targetRate: TARGET_RATE, chunkSamples: CHUNK_SAMPLES } });
+                conv.port.postMessage = (b) => onAudioChunk(b);
+                procNode = audioCtx.createScriptProcessor(2048, 1, 1);
+                procNode.onaudioprocess = (e) => conv.process([[e.inputBuffer.getChannelData(0)]]);
+            }
+            gainNode.connect(procNode);
+            procNode.connect(mute).connect(audioCtx.destination);
+
+            // 保険：録音全体も保存しておく（接続トラブル時のダウンロード用）
+            recChunks = [];
+            if (window.MediaRecorder) {
+                mediaRecorder = new MediaRecorder(micStream);
+                recMime = mediaRecorder.mimeType || 'audio/webm';
+                mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recChunks.push(e.data); };
+                mediaRecorder.start(10000);
+            }
+
+            meterTimer = setInterval(() => {
+                document.getElementById('meterBar').style.width = Math.min(100, Math.round(peakNow * 100)) + '%';
+                peakNow = 0;
+            }, 100);
+        }
+
+        function applyGain() {
+            if (gainNode) gainNode.gain.value = parseFloat(document.getElementById('gain').value) || 1;
+        }
+
+        function onAudioChunk(buf) {
+            if (!running) return;
+            const pcm = new Int16Array(buf);
+            let pk = 0;
+            for (let i = 0; i < pcm.length; i++) { const a = Math.abs(pcm[i]); if (a > pk) pk = a; }
+            peakNow = Math.max(peakNow, pk / 32768);
+
+            const msg = JSON.stringify({ realtimeInput: { audio: { data: toBase64(buf), mimeType: `audio/pcm;rate=${TARGET_RATE}` } } });
+            const ws = currentWs;
+            // 切替中、または準備前・切断中は音声をためておく（切替完了後に新しい接続へ送る＝欠落も重複もしない）
+            if (pendingWs || !(ws && ws.readyState === WebSocket.OPEN && ws._ready)) {
+                queue.push(msg);
+                if (queue.length > MAX_QUEUE) queue.shift();
+            } else {
+                ws.send(msg);
+            }
+        }
+
+        // ===== WebSocket（リアルタイム文字起こし） =====
+        function buildSetup() {
+            const lang = document.getElementById('lang').value;
+            const terms = getGlossaryTerms();
+            const t = { languageCodes: lang ? [lang] : [] };   // モードはVERBATIM（既定）。SMARTは音声編集機能つきのため使わない
+            if (terms.length) t.customVocabulary = terms;
+            return { setup: { model: TRANSCRIBE_MODEL, generationConfig: { responseModalities: ["TEXT"] }, inputAudioTranscription: t } };
+        }
+
+        function openSocket(onReady) {
+            const key = document.getElementById('apiKey').value.trim();
+            const ws = new WebSocket(`${WS_BASE}?key=${encodeURIComponent(key)}`);
+            ws._sid = ++sessionSeq;
+            ws._onReady = onReady;
+            ws.onopen = () => {
+                ws.send(JSON.stringify(buildSetup()));
+                // 音声は準備完了（setupComplete）を受け取ってから送る。5秒待っても来なければ開始する
+                ws._readyTimer = setTimeout(() => markReady(ws), 5000);
+            };
+            ws.onmessage = async (ev) => {
+                let text = ev.data;
+                if (text instanceof Blob) text = await text.text();
+                handleMessage(ws, text);
+            };
+            ws.onerror = () => console.warn(`接続#${ws._sid} でエラー`);
+            ws.onclose = (ev) => {
+                clearTimeout(ws._readyTimer);
+                if (!ws._ready) {
+                    // 準備前に切れた（キー不正・通信不良など）
+                    if (ws === pendingWs) {
+                        // 再接続に失敗。3秒後にやり直す（30秒つながらなければ見張り役が録音を停止する）
+                        pendingWs = null;
+                        if (running) setTimeout(rotate, 3000);
+                    } else if (ws === currentWs && running) {
+                        fail(`接続できませんでした（${ev.code} ${ev.reason || ''}）。APIキーと通信環境を確認してください。`);
+                    }
+                    return;
+                }
+                if (running && ws === currentWs) {
+                    updateStatus('接続が切れたため再接続しています...', true);
+                    rotate();
+                }
+            };
+            return ws;
+        }
+
+        function markReady(ws) {
+            if (ws._ready) return;
+            ws._ready = true;
+            clearTimeout(ws._readyTimer);
+            if (ws._onReady) ws._onReady(ws);
+        }
+
+        function handleMessage(ws, raw) {
+            let m;
+            try { m = JSON.parse(raw); } catch (e) { return; }
+            if (m.setupComplete !== undefined) markReady(ws);
+            if (m.error) {
+                console.warn('サーバーエラー:', m.error);
+                updateStatus('エラー: ' + (m.error.message || JSON.stringify(m.error)), false);
+            }
+            const sc = m.serverContent;
+            if (!sc) return;
+            if (sc.interimInputTranscription && sc.interimInputTranscription.text !== undefined) {
+                document.getElementById('interim').textContent = sc.interimInputTranscription.text;
+            }
+            if (sc.inputTranscription && sc.inputTranscription.text) {
+                document.getElementById('interim').textContent = '';
+                commitSegment(sc.inputTranscription.text);
+            }
+        }
+
+        // 確定した文を文字起こし欄に追記する（VERBATIMは1区間ずつの差分で返る）
+        function commitSegment(text) {
+            const ta = document.getElementById('transcriptionText');
+            let v = ta.value;
+            if (v) {
+                const last = v.slice(-1), first = text.charAt(0);
+                if (/[。？！?!]/.test(last)) v += "\n";
+                else if (/[A-Za-z0-9]/.test(last) && /[A-Za-z0-9]/.test(first)) v += " ";
+            }
+            ta.value = v + text;
+            ta.scrollTop = ta.scrollHeight;
+            transcriptBackup = null;                         // 追記があったら「元に戻す」は無効にする
+            document.getElementById('undoTidyBtn').disabled = true;
+            document.getElementById('summarizeBtn').disabled = false;
+            document.getElementById('tidyBtn').disabled = false;
+            document.getElementById('dlTransBtn').disabled = false;
+        }
+
+        // ===== 再接続（1接続約10分の制限への対策） =====
+        function rotate() {
+            if (!running || pendingWs) return;
+            const old = currentWs;
+            pendingWs = openSocket((ws) => {
+                // 新しい接続の準備ができたら、ためた音声を先に送ってから切り替える
+                queue.forEach(m => ws.send(m));
+                queue = [];
+                currentWs = ws;
+                pendingWs = null;
+                if (old && old.readyState === WebSocket.OPEN) {
+                    old.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));  // 残りを確定させてから閉じる
+                    setTimeout(() => { try { old.close(); } catch (e) {} }, 2500);
+                }
+                updateStatus('録音中...（文字起こし継続中）', true);
+                scheduleRotate();
+            });
+        }
+
+        // ===== 回線の見張り（切れたまま30秒たったら録音を自動停止） =====
+        // 「回線が切れている」とみなす条件：①ブラウザがオフライン ②文字起こしの接続が使えない ③送信が詰まって進まない
+        function connectionHealthy() {
+            if (!navigator.onLine) return false;
+            const ws = currentWs;
+            if (!(ws && ws.readyState === WebSocket.OPEN && ws._ready)) return false;
+            // 送信待ちデータが減らずに増え続けている＝通信が止まっている（接続が切れたことに気づけない場合の対策）
+            const b = ws.bufferedAmount;
+            stallCount = (b > STALL_BYTES && b >= lastBuffered) ? stallCount + 1 : 0;
+            lastBuffered = b;
+            return stallCount < 5;
+        }
+
+        function checkConnection() {
+            if (!running) return;
+            if (connectionHealthy()) {
+                if (offlineSince !== null) {
+                    offlineSince = null;
+                    updateStatus("回線が復旧しました。録音を続けています...", true);
+                }
+                return;
+            }
+            const now = Date.now();
+            if (offlineSince === null) offlineSince = now;
+            const elapsed = now - offlineSince;
+            if (elapsed >= OFFLINE_LIMIT_MS) {
+                fail(`回線が${Math.round(OFFLINE_LIMIT_MS / 1000)}秒間切れたため、録音を停止しました。録音済みの音声は「録音ファイルをダウンロード」から保存できます。`);
+                return;
+            }
+            const remain = Math.ceil((OFFLINE_LIMIT_MS - elapsed) / 1000);
+            updateStatus(`⚠ 回線が切れています。あと${remain}秒で復旧しなければ録音を停止します（音声は保存しています）`, true);
+            // 接続が詰まっている場合は新しい接続を試す
+            if (!pendingWs && stallCount >= 5) rotate();
+        }
+
+        // ネットが戻ったらすぐ再接続を試す
+        window.addEventListener('online', () => {
+            if (running && !pendingWs && !(currentWs && currentWs.readyState === WebSocket.OPEN && currentWs._ready)) rotate();
+        });
+
+        function scheduleRotate() {
+            clearTimeout(rotateTimer);
+            const sec = Math.max(20, parseInt(document.getElementById('rotateSec').value, 10) || 540);
+            rotateTimer = setTimeout(rotate, sec * 1000);
+        }
+
+        // ===== 開始・停止 =====
         async function startRecording() {
-            const apiKey = document.getElementById('apiKey').value;
+            const apiKey = document.getElementById('apiKey').value.trim();
             if (!apiKey) {
                 alert("先にGemini API Keyを入力してください");
                 return;
             }
 
             // 保存処理
-            const shouldSaveKey = document.getElementById('saveKeyCheckbox').checked;
-            localStorage.setItem('gemini_api_key', shouldSaveKey ? apiKey : "");
-            if (!shouldSaveKey) localStorage.removeItem('gemini_api_key');
+            if (document.getElementById('saveKeyCheckbox').checked) localStorage.setItem('gemini_api_key', apiKey);
+            else localStorage.removeItem('gemini_api_key');
+            if (document.getElementById('saveGlossaryCheckbox').checked) localStorage.setItem('gemini_glossary', document.getElementById('glossary').value);
+            else localStorage.removeItem('gemini_glossary');
 
-            const customPrompt = document.getElementById('customPrompt').value;
-            const shouldSavePrompt = document.getElementById('savePromptCheckbox').checked;
-            if (shouldSavePrompt) localStorage.setItem('gemini_custom_prompt', customPrompt);
-            else localStorage.removeItem('gemini_custom_prompt');
+            // UIリセット
+            document.getElementById('transcriptionText').value = "";
+            document.getElementById('minutesText').value = "";
+            document.getElementById('interim').textContent = "";
+            ['dlTransBtn', 'dlMinutesBtn', 'summarizeBtn', 'tidyBtn', 'undoTidyBtn', 'audioDlBtn'].forEach(id => document.getElementById(id).disabled = true);
+            transcriptBackup = null;
+            queue = []; sessionSeq = 0; offlineSince = null; lastBuffered = 0; stallCount = 0;
+            if (recBlobUrl) { URL.revokeObjectURL(recBlobUrl); recBlobUrl = null; }
 
             try {
-                // UIリセット
-                document.getElementById('transcriptionText').value = "";
-                document.getElementById('minutesText').value = "";
-                document.getElementById('dlTransBtn').disabled = true;
-                document.getElementById('dlMinutesBtn').disabled = true;
-
-                // マイク取得
-                stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                
-                isRecording = true;
-                chunkCount = 0;
-                
+                running = true;
                 toggleButtons(true);
-                updateStatus("録音開始...", false);
-
-                // 録音ループ開始
-                rotateRecorder();
-
+                updateStatus("マイクと接続を準備しています...", true);
+                await startMic();
+                currentWs = openSocket((ws) => {
+                    // 準備完了までにたまった音声を先に送る
+                    queue.forEach(m => ws.send(m));
+                    queue = [];
+                    updateStatus("録音中...（話した内容が順次文字になります）", true);
+                    scheduleRotate();
+                });
+                clearInterval(watchdogTimer);
+                watchdogTimer = setInterval(checkConnection, 1000);
             } catch (err) {
-                alert("マイクの使用が許可されていません。");
                 console.error(err);
-                updateStatus("エラー: マイクにアクセスできませんでした", true);
+                alert("マイクの使用が許可されていないか、開始に失敗しました: " + err.message);
+                fail("マイクにアクセスできませんでした");
             }
         }
 
-        // レコーダーを切り替える関数
-        function rotateRecorder() {
-            if (!isRecording) return;
+        function stopRecording(errMsg) {
+            if (!running) return;
+            running = false;
+            clearTimeout(rotateTimer);
+            clearInterval(meterTimer);
+            clearInterval(watchdogTimer);
+            document.getElementById('meterBar').style.width = '0%';
+            document.getElementById('stopBtn').disabled = true;
+            updateStatus(errMsg ? "エラー: " + errMsg : "停止しました。最後の文字起こしを待っています...", !errMsg);
 
-            chunkCount++;
-            
-            // 1. 新しいレコーダーを作成
-            let localChunks = [];
-            const newRecorder = new MediaRecorder(stream);
-            
-            newRecorder.ondataavailable = event => {
-                if (event.data.size > 0) {
-                    localChunks.push(event.data);
-                }
-            };
-
-            const currentCountForThisRecorder = chunkCount;
-            
-            newRecorder.onstop = () => {
-                const audioBlob = new Blob(localChunks, { type: 'audio/webm' });
-                // 録音順に直列実行することで、表示順の一致と前チャンクの文脈連携を保証する
-                processingQueue = processingQueue.then(() => processChunkWithGemini(audioBlob, currentCountForThisRecorder));
-            };
-
-            // 2. 新しいレコーダーを開始
-            newRecorder.start();
-            console.log(`Recorder #${currentCountForThisRecorder} started.`);
-
-            // 3. 古いレコーダーを停止
-            if (activeRecorder && activeRecorder.state !== "inactive") {
-                activeRecorder.stop();
-            }
-
-            // 4. 更新
-            activeRecorder = newRecorder;
-
-            // 5. 次のタイマー（初回のみ短く、動作確認しやすくする）
-            const nextInterval = (currentCountForThisRecorder === 1) ? FIRST_CHUNK_INTERVAL_MS : CHUNK_INTERVAL_MS;
-            chunkTimer = setTimeout(() => {
-                if (isRecording) {
-                    rotateRecorder();
-                }
-            }, nextInterval);
-        }
-
-        // 停止ボタン処理
-        function stopRecording() {
-            isRecording = false;
-            
-            if (chunkTimer) clearTimeout(chunkTimer);
-
-            if (activeRecorder && activeRecorder.state !== "inactive") {
-                activeRecorder.stop();
-            }
-
-            if (stream) {
-                stream.getTracks().forEach(track => track.stop());
-            }
-
-            updateStatus("録音終了。処理を待機中...", true);
-            toggleButtons(false);
-        }
-
-        // Gemini APIへチャンクを送信
-        async function processChunkWithGemini(audioBlob, currentChunkIndex) {
-            const apiKey = document.getElementById('apiKey').value;
-            const customPromptText = document.getElementById('customPrompt').value;
-
-            updateStatus(`データ #${currentChunkIndex} を解析中...`, true);
-
-            try {
-                const base64Audio = await blobToBase64(audioBlob);
-                const cleanBase64 = base64Audio.split(',')[1];
-                const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`;
-
-                const payload = {
-                    contents: [{
-                        parts: [
-                            { text: `あなたは熟練した文字起こし担当者です。
-添付の音声データは、長い会議を5分ごとに区切ったうちの「パート${currentChunkIndex}」です。
-
-【重要：音切れへの対応】
-・ファイルが区切られているため、冒頭や末尾で単語が途切れている場合があります。
-・そのような場合でも、**聞こえた音を勝手に省略せず、そのまま書き起こしてください**。文脈で補完できる場合は補完しても構いません。
-${previousChunkTail ? `
-【直前パートの末尾（文脈参考・繰り返して書き起こさないこと）】
-${previousChunkTail}
-` : ""}
-【ユーザーからの追加指示】
-${customPromptText}
-
-【極めて重要な指示】
-・出力には、挨拶、返事、説明書きは一切含めないでください。
-・音声の内容のみを出力してください。
-・「あー」「えっと」などの言い淀みも含めて文字にしてください。
-・話者が切り替わるタイミングは改行してください。` },
-                            {
-                                inline_data: {
-                                    mime_type: "audio/webm",
-                                    data: cleanBase64
-                                }
-                            }
-                        ]
-                    }],
-                    safetySettings: [
-                        { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-                    ],
-                    generationConfig: {
-                        temperature: 0.1
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.onstop = () => {
+                    if (recChunks.length) {
+                        recBlobUrl = URL.createObjectURL(new Blob(recChunks, { type: recMime }));
+                        document.getElementById('audioDlBtn').disabled = false;
                     }
                 };
+                mediaRecorder.stop();
+            }
+            if (procNode) { try { procNode.disconnect(); } catch (e) {} }
+            if (micStream) micStream.getTracks().forEach(t => t.stop());
+            if (audioCtx) audioCtx.close();
 
-                const response = await fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-
-                const data = await response.json();
-
-                if (data.error) {
-                    throw new Error(data.error.message);
+            // 接続中にためた音声が残っていれば先に送ってから終了を伝える
+            const ws = currentWs;
+            if (ws && ws.readyState === WebSocket.OPEN && ws._ready) {
+                queue.forEach(m => ws.send(m));
+            }
+            queue = [];
+            [currentWs, pendingWs].forEach(w => {
+                if (w && w.readyState === WebSocket.OPEN) {
+                    w.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+                    setTimeout(() => { try { w.close(); } catch (e) {} }, 3000);
                 }
+            });
+            pendingWs = null;
 
-                if (data.candidates && data.candidates[0].content && data.candidates[0].content.parts) {
-                     let transcript = data.candidates[0].content.parts[0].text;
-                     transcript = transcript.trim();
-                     previousChunkTail = transcript.slice(-150);
+            setTimeout(() => {
+                toggleButtons(false);
+                if (errMsg) return;   // エラー表示は残す
+                const has = !!document.getElementById('transcriptionText').value;
+                updateStatus(has ? "文字起こしが完了しました。内容を確認して議事録を作成できます。" : "文字起こし結果がありません。声が小さい場合は音量の補正を上げて試してください。", false);
+            }, 3300);
+        }
 
-                     const textArea = document.getElementById('transcriptionText');
-                     if (textArea.value) {
-                         textArea.value += "\n" + transcript;
-                     } else {
-                         textArea.value = transcript;
-                     }
-                     textArea.scrollTop = textArea.scrollHeight;
+        // 異常終了時
+        function fail(msg) {
+            if (running) stopRecording(msg);
+            else { updateStatus("エラー: " + msg, false); toggleButtons(false); }
+        }
 
-                     document.getElementById('summarizeBtn').disabled = false;
-                     document.getElementById('dlTransBtn').disabled = false;
-                     
-                     if (!isRecording) {
-                         updateStatus("すべての文字起こしが完了しました。", false);
-                     } else if (currentChunkIndex === 1) {
-                         updateStatus("✅ 文字起こしが正常に動作しています。このまま録音を続けてください。（次は約5分後に処理されます）", false);
-                     } else {
-                         updateStatus(`データ #${currentChunkIndex} の解析完了。録音継続中...`, false);
-                     }
+        // ===== Gemini（文章生成）の呼び出し =====
+        async function callGemini(prompt, temperature) {
+            const apiKey = document.getElementById('apiKey').value.trim();
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${SUMMARY_MODEL}:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                safetySettings: [
+                    { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+                    { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+                    { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+                    { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
+                ],
+                generationConfig: { temperature }
+            };
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await response.json();
+            if (data.error) throw new Error(data.error.message);
+            const parts = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
+            if (!parts) throw new Error("応答が空でした。");
+            return parts.map(p => p.text || '').join('').trim();
+        }
 
-                } else {
-                     console.warn(`Chunk #${currentChunkIndex} empty response.`);
-                }
+        function glossaryBlock() {
+            const terms = getGlossaryTerms();
+            return terms.length ? `\n【用語集（この表記を優先）】\n${terms.join("\n")}\n` : "";
+        }
 
+        // 文字起こしの整形（フィラー除去）。要約はしない
+        async function tidyTranscript() {
+            const ta = document.getElementById('transcriptionText');
+            const text = ta.value;
+            if (!text) return;
+            if (!document.getElementById('apiKey').value.trim()) { alert("Gemini API Keyを入力してください"); return; }
+
+            updateStatus("文字起こしを整えています...", true);
+            document.getElementById('tidyBtn').disabled = true;
+            const prompt = `
+以下は会議の文字起こしです。次のルールで整えてください。
+
+・「あー」「えー」「えっと」「そのー」「まあ」など意味のない言い淀みと、言い直しで途切れた言葉を削除する。
+・誤字や句読点を整える。
+・内容の追加、要約、言い換えは行わない。話の順序も変えない。
+・数字、金額、日付、固有名詞はそのまま残す。
+${glossaryBlock()}
+出力は整えた本文のみとし、説明や挨拶は書かないでください。
+
+【文字起こし】
+${text}
+`;
+            try {
+                const result = await callGemini(prompt, 0.1);
+                if (!result) throw new Error("結果が空でした。");
+                transcriptBackup = text;
+                ta.value = result;
+                document.getElementById('undoTidyBtn').disabled = false;
+                updateStatus("整えました。内容を確認してください（元に戻せます）。", false);
             } catch (error) {
-                console.error(`Error processing chunk #${currentChunkIndex}:`, error);
-                const textArea = document.getElementById('transcriptionText');
-                textArea.value += `\n[エラー: データ #${currentChunkIndex} の処理に失敗しました]\n`;
+                updateStatus(`エラー: ${error.message}`, true);
+            } finally {
+                document.getElementById('tidyBtn').disabled = false;
             }
         }
 
-        // 議事録作成
+        function undoTidy() {
+            if (transcriptBackup === null) return;
+            document.getElementById('transcriptionText').value = transcriptBackup;
+            transcriptBackup = null;
+            document.getElementById('undoTidyBtn').disabled = true;
+            updateStatus("整える前の文字起こしに戻しました。", false);
+        }
+
+        // ===== 議事録作成 =====
         async function generateMinutes() {
             const text = document.getElementById('transcriptionText').value;
-            const apiKey = document.getElementById('apiKey').value;
             const summaryPromptText = document.getElementById('summaryPrompt').value;
 
             const compressionElements = document.getElementsByName('compression');
@@ -353,11 +658,10 @@ ${customPromptText}
             }
 
             if (!text) return;
+            if (!document.getElementById('apiKey').value.trim()) { alert("Gemini API Keyを入力してください"); return; }
 
             updateStatus("AIが議事録を作成中...", true);
             document.getElementById('summarizeBtn').disabled = true;
-
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`;
 
             let compressionInstruction = "";
             if (compressionRate === "high") {
@@ -378,13 +682,14 @@ ${customPromptText}
             }
 
             const prompt = `
-            以下の会議の文字起こしテキスト（分割して認識されたものの結合）をもとに、整合性の取れた簡潔な議事録を作成してください。
-            
+            以下の会議の文字起こしテキストをもとに、整合性の取れた簡潔な議事録を作成してください。
+            意味のない言い淀み（「あー」「えー」など）は無視してください。
+
             ${compressionInstruction}
             ${summaryPromptText ? `
             【要約の方向性（ユーザー指定）】
             ${summaryPromptText}` : ""}
-
+            ${glossaryBlock()}
             マークダウン形式を使わず、プレーンテキストで見やすく出力してください。
             挨拶や返事は不要です。
 
@@ -398,35 +703,11 @@ ${customPromptText}
             `;
 
             try {
-                const payload = {
-                    contents: [{ parts: [{ text: prompt }] }],
-                    safetySettings: [
-                        { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-                    ]
-                };
-
-                const response = await fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-
-                const data = await response.json();
-
-                if (data.error) throw new Error(data.error.message);
-
-                if (data.candidates && data.candidates[0].content) {
-                    const summary = data.candidates[0].content.parts[0].text;
-                    document.getElementById('minutesText').value = summary;
-                    document.getElementById('dlMinutesBtn').disabled = false;
-                    updateStatus("議事録作成完了！", false);
-                } else {
-                    throw new Error("議事録の生成に失敗しました（応答が空）。");
-                }
-
+                const summary = await callGemini(prompt, 0.2);
+                if (!summary) throw new Error("議事録の生成に失敗しました（応答が空）。");
+                document.getElementById('minutesText').value = summary;
+                document.getElementById('dlMinutesBtn').disabled = false;
+                updateStatus("議事録作成完了！", false);
             } catch (error) {
                 updateStatus(`エラー: ${error.message}`, true);
             } finally {
@@ -434,35 +715,35 @@ ${customPromptText}
             }
         }
 
-        // ユーティリティ
+        // ===== ユーティリティ =====
         function downloadText(elementId, filePrefix) {
             const text = document.getElementById(elementId).value;
             if (!text) { alert("ダウンロードする内容がありません。"); return; }
-            const now = new Date();
-            const timestamp = now.toISOString().replace(/[-:T.]/g, "").slice(0, 14);
-            const filename = `${filePrefix}_${timestamp}.txt`;
+            const timestamp = new Date().toISOString().replace(/[-:T.]/g, "").slice(0, 14);
             const blob = new Blob([text], { type: "text/plain" });
             const link = document.createElement("a");
             link.href = URL.createObjectURL(blob);
-            link.download = filename;
+            link.download = `${filePrefix}_${timestamp}.txt`;
             link.click();
             URL.revokeObjectURL(link.href);
         }
 
-        function blobToBase64(blob) {
-            return new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onloadend = () => resolve(reader.result);
-                reader.onerror = reject;
-                reader.readAsDataURL(blob);
-            });
+        function downloadAudio() {
+            if (!recBlobUrl) { alert("ダウンロードする録音がありません。"); return; }
+            const timestamp = new Date().toISOString().replace(/[-:T.]/g, "").slice(0, 14);
+            const ext = recMime.includes('ogg') ? 'ogg' : (recMime.includes('mp4') ? 'm4a' : 'webm');
+            const link = document.createElement("a");
+            link.href = recBlobUrl;
+            link.download = `recording_${timestamp}.${ext}`;
+            link.click();
         }
 
         function updateStatus(msg, isProcessing) {
             const el = document.getElementById('status');
             el.innerText = msg;
-            el.className = isProcessing ? '' : (msg.includes('エラー') ? 'error' : '');
-            el.style.color = isProcessing ? '#4285f4' : (msg.includes('エラー') ? '#ea4335' : '#333');
+            const isError = msg.includes('エラー');
+            el.className = isError ? 'error' : '';
+            el.style.color = isError ? '#ea4335' : (isProcessing ? '#4285f4' : '#333');
         }
 
         function toggleButtons(isRecording) {
